@@ -52,8 +52,7 @@ SKIPPED = {
 MAPS = {"Y": "query2", "N": "query1", "R": "rmquery1", "S": "smquery1", "H": "shadow"}   # by mode
 SITE = {                                    # what the web site (tet-site) shows, by its names
     "grades": "tet4/tet4channel/images/icon/emblemlevel_xl.png",        # 26 in a row
-    "grades-small": "tet4/tet4channel/images/icon/iconlevelmini.png",
-    "cups": "tet4/tet4channel/images/dlg/memberinfo/emblem_trophy.png"}     # by place and school
+    "grades-small": "tet4/tet4channel/images/icon/iconlevelmini.png"}
 SEASON2 = "tet4/tet4channel/images/dlg/channeljoin/welcomeseason2/season2backmain.png"
 MUSIC = 900_000                             # bytes: a longer sound is a file of its own
 SEE_THROUGH = 255, 0, 255                   # in pictures without transparency
