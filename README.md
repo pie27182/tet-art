@@ -10,7 +10,8 @@ that shows them ([tet-web]).
     python3 convert.py GAME_FOLDER ../tet-web/page [SEASON]
 
 `GAME_FOLDER` is the one with `Tet4.exe` 1.3.4, which stays as it is. The layouts, pictures, animations, effects,
-sounds, maps and texts go into `page/game/`, in about ten seconds. Then a browser needs nothing else.
+sounds, maps and texts go into `page/game/`, in about ten seconds. What the web site ([tet-site]) shows of
+them is in `page/game/site/`. Then a browser needs nothing else.
 
 | | |
 |---|---|
@@ -24,5 +25,6 @@ translated.
 
 A part of [tet-pcbang](https://github.com/pie27182/tet-pcbang), which has the map and [the rules for changes][rules].
 
+[tet-site]: https://github.com/pie27182/tet-site
 [tet-web]: https://github.com/pie27182/tet-web
 [rules]: https://github.com/pie27182/tet-pcbang/blob/main/CONTRIBUTING.md

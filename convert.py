@@ -50,6 +50,11 @@ SKIPPED = {
     *(f"tet4/images/mino_{name}.png" for name in BLOCKS.values()),      # files of their own
     "tet4/images/t-stamp/t-stamp2.hsv"}                                 # an event long over
 MAPS = {"Y": "query2", "N": "query1", "R": "rmquery1", "S": "smquery1", "H": "shadow"}   # by mode
+SITE = {                                    # what the web site (tet-site) shows, by its names
+    "grades": "tet4/tet4channel/images/icon/emblemlevel_xl.png",        # 26 in a row
+    "grades-small": "tet4/tet4channel/images/icon/iconlevelmini.png",
+    "cups": "tet4/tet4channel/images/dlg/memberinfo/emblem_trophy.png"}     # by place and school
+SEASON2 = "tet4/tet4channel/images/dlg/channeljoin/welcomeseason2/season2backmain.png"
 MUSIC = 900_000                             # bytes: a longer sound is a file of its own
 SEE_THROUGH = 255, 0, 255                   # in pictures without transparency
 
@@ -124,6 +129,7 @@ def main() -> None:
         emblems = {path: game[path].read_bytes() for path in sorted(game) if path.startswith(EMBLEMS)}
         write_pack(out / "emblems.pack", {"icons": icons},
                    dict(zip(emblems, pool.map(convert, emblems.values()))))
+    write_site(game, out / "site")
     sounds = {path.stem.lower(): path.read_bytes() for name, path in sorted(game.items())
               if name.endswith(".hso")}                         # they are Ogg, MP3 and WAV files
     (out / "music").mkdir(exist_ok=True)
@@ -161,6 +167,23 @@ def read_posters(text: str) -> dict[str, list]:
     return {poster: [actions.getint(section, "METHOD", fallback=0),
                      actions.get(section, "VALUE", fallback="")]
             for poster, section in (("shop", "BANNER_SHOP"), ("myitem", "BANNER_MYITEM"))}
+
+
+# ---- The web site's pictures, each a file of its own, as a page shows few of them
+
+def write_site(game: dict[str, Path], out: Path) -> None:
+    (out / "items").mkdir(parents=True, exist_ok=True)
+    for name, path in SITE.items():
+        (out / f"{name}.webp").write_bytes(convert(game[path].read_bytes())[0])
+    with Image.open(game[SEASON2]) as image:
+        image.crop((145, 205, 867, 373)).save(out / "season2.webp", lossless=True)
+    goods = read_shop_data(game)
+    for code, item in [*goods["groups"].items(), *goods["items"].items()]:
+        # an item has the picture of its product; a club and a pack are more than one item
+        name = code if code.startswith(("T", "PM", "PP")) else "T" + code[5:]
+        file = out / "items" / f"{name}.webp"
+        if item.get("icon", "") in game:
+            file.write_bytes(convert(game[item["icon"]].read_bytes())[0])
 
 
 # ---- The shop's names, descriptions and pictures (ShopDataList.xml)
