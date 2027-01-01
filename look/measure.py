@@ -1,69 +1,125 @@
-"""measure.py NAME [CELL[,ROW]] [x0,y0,x1,y1]: a picture of the original in numbers.
+"""python3 look/measure.py NAME [CELL[,ROW]] [x0,y0,x1,y1]: a picture of the original in numbers.
 
-rows:    for each row the colour that most of it has, as a CSS gradient from top to bottom (letters and icons do not count
-         if they cover less than half of the row)
-columns: the same from left to right
-corner:  the pixels of the upper left corner; '.' is empty
-Colours are rrggbb, or rrggbbaa where one sees through. A cell is a state of a button: 0 normal, 1 disabled, 2 under the mouse,
-3 pressed, 4-7 the same when checked; or a part of a picture with parts."""
-import sys, json
+rows     the colour that most of each row has, as a gradient from top to bottom for CSS. Letters and
+         icons do not count if they cover less than half of the row.
+columns  the same from left to right
+sides    the colour that is laid over that of the row, from the edge inwards
+corner   the pixels of the upper left corner; '.' is empty
+
+A cell is a state of a button: 0 normal, 1 disabled, 2 under the mouse, 3 pressed, 4-7 the same when
+checked; or a part of another picture."""
+import argparse
+import json
 from pathlib import Path
+
 import numpy as np
 from PIL import Image
-HERE=str(Path(__file__).resolve().parent)+'/'
-def cell(name,k=0,row=0):
-    i=json.load(open(HERE+'index.json'))[name]; w,h=i['cell']; im=Image.open(HERE+f'orig/{name}.png')
-    return np.asarray(im.crop((k*w,row*h,(k+1)*w,(row+1)*h)))
-def hexa(c):
-    c=[int(round(v)) for v in c]
-    return '#%02x%02x%02x'%tuple(c[:3])+('' if c[3]==255 else '%02x'%c[3])
-def pre(a): a=a.astype(float); return np.concatenate([a[...,:3]*a[...,3:]/255,a[...,3:]],-1)
-def most(lines):            # per line the most frequent colour (within 3), as the median of the pixels near it
-    out=[]
+
+HERE = Path(__file__).resolve().parent
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("name")
+    parser.add_argument("cell", nargs="?", default="0", help="its column, or column,row")
+    parser.add_argument("part", nargs="?", help="x0,y0,x1,y1 in the cell")
+    args = parser.parse_args()
+
+    known = json.loads((HERE / "index.json").read_text())[args.name]
+    print(args.name, known["type"], "cell", known["cell"], "cells", known["cells"], known["path"])
+    width, height = known["cell"]
+    column, row = map(int, args.cell.split(",") if "," in args.cell else (args.cell, 0))
+    left, top, right, bottom = map(int, args.part.split(",")) if args.part else (0, 0, width, height)
+    x, y = column * width, row * height
+    picture = Image.open(HERE / f"orig/{args.name}.png")
+    cell = np.asarray(picture.crop((x + left, y + top, x + right, y + bottom)))
+    height, width = cell.shape[:2]
+
+    rows, columns = commonest(cell), commonest(cell.transpose(1, 0, 2))
+    print(f"rows ({height}, from y={top}):\n"
+          f"  linear-gradient({gradient([colour for colour, _ in rows])})")
+    drawn = [f"{top + at}:{share:.0%}" for at, (_, share) in enumerate(rows) if share < .5]
+    if drawn:
+        print("  rows where that colour covers less than half (something is drawn there, "
+              "or it goes over from left to right):", " ".join(drawn))
+    print(f"columns ({width}, from x={left}):\n"
+          f"  linear-gradient(to right, {gradient([colour for colour, _ in columns])})")
+
+    middle = slice(int(height * .3), max(int(height * .7), int(height * .3) + 1))
+    ground = np.array([colour for colour, _ in rows])[middle]
+    for side, inwards in (("left", 1), ("right", -1)):
+        edge = cell[middle, ::inwards]
+        layers = [laid_over(edge[:, at], ground) for at in range(min(8, width // 3))]
+        if any(layers):
+            print(f"{side} side, colour laid over that of the row, from the edge inwards: "
+                  + ", ".join(f"{at}: {layer or '-'}" for at, layer in enumerate(layers)))
+
+    print("corner:")
+    size = min(9, width, height)
+    for line in cell[:size, :size]:
+        print("  " + " ".join((as_hex(pixel)[1:] if pixel[3] else ".").ljust(8) for pixel in line))
+
+
+def commonest(lines) -> list:
+    """For each line the colour of most pixels, and how many have it: those within 3 of it."""
+    found = []
     for line in lines:
-        p=pre(line); n=len(p); s=p[np.linspace(0,n-1,min(n,120)).astype(int)]
-        near=(np.abs(p[:,None]-s[None]).max(2)<=3).sum(0); c=s[near.argmax()]; ok=np.abs(p-c).max(1)<=3
-        out.append((np.median(line[ok].astype(float),axis=0),ok.mean()))
-    return out
-def stops(colors,tolerance=1.6):   # as few stops as possible so that straight lines between them are never further away
-    P=np.array([pre(np.array(c)[None])[0] for c in colors]); n=len(P); out=[]; a=0
-    while a<n:
-        b=a
-        while b+1<n:
-            t=np.linspace(0,1,b+2-a)[:,None]; line=P[a]*(1-t)+P[b+1]*t
-            if np.abs(line-P[a:b+2]).max()>tolerance: break
-            b+=1
-        out.append((a,b)); a=b+1
-    return out
-def text(colors):
-    parts=[]
-    for a,b in stops(colors):
-        if a==b: parts.append(f'{hexa(colors[a])} {a}px {a+1}px')
-        elif np.abs(np.array(colors[a])-np.array(colors[b])).max()<=1: parts.append(f'{hexa(colors[a])} {a}px {b+1}px')
-        else: parts.append(f'{hexa(colors[a])} {a+.5:g}px, {hexa(colors[b])} {b+.5:g}px')
-    return ', '.join(parts)
-if __name__=='__main__':
-    name=sys.argv[1]; k=[int(v) for v in sys.argv[2].split(',')] if len(sys.argv)>2 else [0]; a=cell(name,*k); x0=y0=0
-    i=json.load(open(HERE+'index.json'))[name]
-    print(name,i['type'],'cell',i['cell'],'cells',i['cells'],i['path'])
-    if len(sys.argv)>3: x0,y0,x1,y1=map(int,sys.argv[3].split(',')); a=a[y0:y1,x0:x1]
-    h,w=a.shape[:2]
-    r=most(a); c=most(a.transpose(1,0,2))
-    print(f'rows ({h}, from y={y0}):\n  linear-gradient({text([v for v,_ in r])})'); low=[f'{y0+n}:{s:.0%}' for n,(_,s) in enumerate(r) if s<.5]
-    if low: print('  rows where that colour covers less than half (something is drawn there, or it goes over from left to right):',' '.join(low))
-    print(f'columns ({w}, from x={x0}):\n  linear-gradient(to right, {text([v for v,_ in c])})')
-    inner=np.array([v for v,_ in r]); band=slice(int(h*.3),max(int(h*.7),int(h*.3)+1))
-    def over(p,base):               # which colour laid over the base gives p: rrggbbaa, or None if there is no difference
-        d=np.median(np.abs(pre(p)-pre(base)),0)
-        if d.max()<1.5: return None
-        P,B=p[:,:3].astype(float),base[:,:3].astype(float)
-        if p[:,3].min()<255 or base[:,3].min()<255: return hexa(np.median(p.astype(float),0))+' itself'
-        if np.ptp(B,0).max()>6:
-            x=B-B.mean(0); y=P-P.mean(0); a=1-(x*y).sum()/max((x*x).sum(),1e-9)
-            if .03<a<1.02: c=(P.mean(0)-(1-a)*B.mean(0))/a; return hexa(np.clip([*c,255*min(a,1)],0,255))
-        return hexa([*np.median(P,0),255])+' itself'
-    for side,get in (('left',lambda k:a[band,k]),('right',lambda k:a[band,w-1-k])):
-        parts=[(k,over(get(k),inner[band])) for k in range(min(8,w//3))]
-        if any(v for _,v in parts): print(f'{side} side, colour laid over that of the row, from the edge inwards: '+', '.join(f'{k}: {v or "-"}' for k,v in parts))
-    n=min(9,w,h); print('corner:')
-    for y in range(n): print('  '+' '.join((('%02x%02x%02x'%tuple(p[:3]))+('  ' if p[3]==255 else '%02x'%p[3])) if p[3] else '.       ' for p in a[y,:n]))
+        pixels = multiplied(line)
+        samples = pixels[np.linspace(0, len(pixels) - 1, min(len(pixels), 120)).astype(int)]
+        near = (np.abs(pixels[:, None] - samples[None]).max(2) <= 3).sum(0)
+        same = np.abs(pixels - samples[near.argmax()]).max(1) <= 3
+        found.append((np.median(line[same].astype(float), axis=0), same.mean()))
+    return found
+
+
+def gradient(colours: list, tolerance: float = 1.6) -> str:
+    """As few stops as possible: no colour is further than that from the line between its two."""
+    points = np.array([multiplied(colour) for colour in colours])
+    stops, first = [], 0
+    while first < len(points):
+        last = first
+        while last + 1 < len(points):
+            part = np.linspace(0, 1, last + 2 - first)[:, None]
+            straight = points[first] * (1 - part) + points[last + 1] * part
+            if np.abs(straight - points[first:last + 2]).max() > tolerance:
+                break
+            last += 1
+        begin, end = colours[first], colours[last]
+        if np.abs(begin - end).max() <= 1:
+            stops.append(f"{as_hex(begin)} {first}px {last + 1}px")
+        else:
+            stops.append(f"{as_hex(begin)} {first + .5:g}px, {as_hex(end)} {last + .5:g}px")
+        first = last + 1
+    return ", ".join(stops)
+
+
+def laid_over(pixels, ground) -> str | None:
+    """Which colour over the ground gives these pixels: a see-through one, or one of their own."""
+    if np.median(np.abs(multiplied(pixels) - multiplied(ground)), 0).max() < 1.5:
+        return None
+    if min(pixels[:, 3].min(), ground[:, 3].min()) < 255:
+        return as_hex(np.median(pixels.astype(float), 0)) + " itself"
+    above, below = pixels[:, :3].astype(float), ground[:, :3].astype(float)
+    if np.ptp(below, 0).max() > 6:              # by how much less it changes than the ground
+        change = below - below.mean(0)
+        alpha = 1 - (change * (above - above.mean(0))).sum() / max((change * change).sum(), 1e-9)
+        if .03 < alpha < 1.02:
+            colour = (above.mean(0) - (1 - alpha) * below.mean(0)) / alpha
+            return as_hex(np.clip([*colour, 255 * min(alpha, 1)], 0, 255))
+    return as_hex([*np.median(above, 0), 255]) + " itself"
+
+
+def multiplied(colours):
+    """By their alpha, so that they can be compared."""
+    colours = np.asarray(colours).astype(float)
+    return np.concatenate([colours[..., :3] * colours[..., 3:] / 255, colours[..., 3:]], -1)
+
+
+def as_hex(colour) -> str:
+    red, green, blue, alpha = (int(round(part)) for part in map(float, colour))
+    return f"#{red:02x}{green:02x}{blue:02x}" + ("" if alpha == 255 else f"{alpha:02x}")
+
+
+if __name__ == "__main__":
+    main()
