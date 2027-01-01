@@ -13,9 +13,14 @@ that shows them ([tet-web]).
 sounds, maps and texts go into `page/game/`, in about ten seconds. What the web site ([tet-site]) shows of
 them is in `page/game/site/`. Then a browser needs nothing else.
 
+The site has the pictures of the original site too, and `website.py` cuts them. They come from the folder
+`original-site/` where you run this, laid out as on Hangame's server. What is not there is fetched from that server,
+which still has them, and kept in the folder, so the next time nothing is fetched: keep a copy of it.
+
 | | |
 |---|---|
 | `convert.py` | the game's files as `.pack` files for browsers; what one looks like is at its top |
+| `website.py` | the pieces of the original web site: from which picture each is, and where words are taken out |
 | `seasons/` | [what a season is and how to make one](seasons/README.md), with `winter` as an example |
 | `look/` | [how to draw a picture with words](look/README.md) for the browser's English interface |
 | `test.py` | `python3 -m unittest`: what becomes of a season |

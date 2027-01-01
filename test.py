@@ -1,4 +1,4 @@
-"""What convert.py makes of a season. The rest needs the game: compare the page with Tet4.exe."""
+"""What convert.py makes of a season, and how website.py cuts a picture. The rest needs the game: compare the page with Tet4.exe."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 import convert
+import website
 
 
 class SeasonTest(unittest.TestCase):
@@ -46,6 +47,27 @@ class SeasonTest(unittest.TestCase):
         for season in (Path(convert.__file__).parent / "seasons").iterdir():
             for name in convert.files_in(season) if season.is_dir() else ():
                 self.assertTrue(name.startswith("tet4/"), name)
+
+
+class WebsiteTest(unittest.TestCase):
+    def test_words_are_taken_out(self):
+        image = Image.new("RGBA", (8, 4), "red")
+        image.paste("white", (2, 1, 5, 3))
+        website.wipe(image, (2, 1, 5, 3))
+        self.assertEqual(image.getcolors(), [(32, (255, 0, 0, 255))])
+
+    def test_slanted_light_stays(self):
+        light = Image.new("RGBA", (8, 4))
+        light.putdata([(255, 255, 255, 255) if x + y < 6 else (0, 0, 0, 255) for y in range(4) for x in range(8)])
+        image = light.copy()
+        image.paste("red", (1, 1, 7, 4))
+        website.wipe(image, (1, 1, 7, 4, 1))
+        self.assertEqual(image.tobytes(), light.tobytes())
+
+    def test_a_file_that_is_there_is_not_fetched(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "a.gif").write_bytes(b"picture")
+            self.assertEqual(website.fetch("a.gif", Path(folder)), b"picture")
 
 
 if __name__ == "__main__":
