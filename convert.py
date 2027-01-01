@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Makes what the browser client shows and plays from a copy of the original game:
 
-    python3 convert.py GAME_FOLDER PAGE
+    python3 convert.py GAME_FOLDER PAGE [SEASON]
 
-PAGE is the folder "page" of tet-web, and it goes into PAGE/game. Needs Pillow (python3-pil).
+PAGE is the folder "page" of tet-web, and it goes into PAGE/game. SEASON is a folder whose files
+take the place of the game's of the same names: seasons/README.md. Needs Pillow (python3-pil).
 
 A .pack file is a u32, the length of the compressed JSON that comes next, and pictures or sounds
 one after the other. The JSON has the "screens", as the game's own XML files describe them, the
 "animations", which have pictures too, and for each of the "files" which bytes are its own; for a
 picture its width and height as well. Every original bitmap is kept: the Korean interface shows
 it directly, while English can redraw captioned pictures as HTML/CSS. The lobby's has also the
-"maps" of each mode and the program's "texts", by number; that of the emblems, which of the
-"icons" belongs to an item:
+"maps" of each mode and the program's "texts", by number; the shop's its "goods", and what a
+click on its "posters" does; that of the emblems, which of the "icons" belongs to an item. With
+a season, "season" has the names of its files:
 
     {"screens": {"lobby": [{"name": "ch_ChannelOption", "type": "Button", "at": [638, 108],
                             "size": [77, 30], "picture": "...", "inside": [...]}, ...]},
@@ -20,6 +22,7 @@ it directly, while English can redraw captioned pictures as HTML/CSS. The lobby'
 """
 import argparse
 import base64
+import configparser
 import io
 import json
 import re
@@ -40,6 +43,7 @@ PACKS = {
              "purchase": "tet4/shop/itembuywnd.xml", "club": "tet4/shop/withdraw.xml"},
 }
 GOODS = "tet4/shop/data/shopdatalist.xml"
+POSTERS = "tet4/shop/banner/banneraction.ini"
 EMBLEMS = "tet4/tet4channel/images/icon/emblem/"
 BLOCKS = {22: "main", 16: "next_16", 12: "next_10", 10: "sub"}               # by the size of a cell
 SKIPPED = {
@@ -54,12 +58,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Convert the game's files for browsers.")
     parser.add_argument("folder", type=Path, help="the game's folder, the one with Tet4.exe")
     parser.add_argument("page", type=Path, help="the folder \"page\" of tet-web")
+    parser.add_argument("season", type=Path, nargs="?",
+                        help="a folder with files that take the place of the game's")
     options = parser.parse_args()
-    folder = options.folder
-    if not (folder / "Tet4.exe").is_file():
-        parser.error(f"there is no Tet4.exe in {folder}")
-    game = {path.relative_to(folder).as_posix().lower(): path
-            for path in folder.rglob("*") if path.is_file()}
+    if not (options.folder / "Tet4.exe").is_file():
+        parser.error(f"there is no Tet4.exe in {options.folder}")
+    original = files_in(options.folder)
+    season = files_in(options.season) if options.season else {}
+    if wrong := misfits(season, original):
+        parser.error("\n".join(["this season does not fit:", *wrong]))
+    game = original | season
     out = options.page / "game"
     out.mkdir(exist_ok=True)
     # Keep the detailed illustrations separate from the browser-drawn frames.
@@ -68,7 +76,7 @@ def main() -> None:
             ("logo", images + "background/channelmainwndbg_1024.png", (44, 52, 200, 155)),
             ("credits", images + "background/channelmainwndbg_1024.png", (383, 48, 698, 83)),
             ("secret", images + "dlg/popupnotice02.png", (15, 54, 99, 120))):
-        with Image.open(game[path]) as image:
+        with Image.open(original[path]) as image:       # a season has them elsewhere, or not at all
             image.crop(frame).save(out / f"{name}.webp", lossless=True)
     for size, name in BLOCKS.items():
         with Image.open(game[f"tet4/images/mino_{name}.png"]) as image:
@@ -98,8 +106,11 @@ def main() -> None:
                     # pixels and lower CPU cost, while English mode can redraw it as HTML.
                     pictures[path] = data
             pack = {"screens": screens, "animations": animations}
+            if season:
+                pack["season"] = sorted(season)
             if name == "shop":
                 pack["goods"] = read_shop_data(game)
+                pack["posters"] = read_posters(game[POSTERS].read_text("cp949"))
             if name == "lobby":
                 pack["maps"] = {mode: read_maps(game[f"tet4/images/map/{maps}.tmd"].read_bytes())
                                 for mode, maps in MAPS.items()}
@@ -120,6 +131,36 @@ def main() -> None:
     for name in [name for name, data in sounds.items() if len(data) > MUSIC or name in loops]:
         (out / "music" / name).write_bytes(sounds.pop(name))
     write_pack(out / "sounds.pack", {}, {name: (data,) for name, data in sounds.items()})
+
+
+# ---- A season
+
+def files_in(folder: Path) -> dict[str, Path]:
+    """By their names in the game, in small letters. Notes (.md) are not for it."""
+    return {path.relative_to(folder).as_posix().lower(): path for path in folder.rglob("*")
+            if path.is_file() and path.suffix != ".md"}
+
+
+def misfits(season: dict[str, Path], game: dict[str, Path]) -> list[str]:
+    """What the game would never show, or not as it is meant."""
+    wrong = [f"{season[name]}: the game has no such file" for name in season if name not in game]
+    for name in season.keys() & game.keys():
+        if name.endswith((".png", ".gif", ".bmp", ".jpg")):
+            with Image.open(season[name]) as new, Image.open(game[name]) as old:
+                if new.size != old.size:
+                    wrong.append("{}: {}x{}, and the game's has {}x{}".format(
+                        season[name], *new.size, *old.size))
+    return sorted(wrong)
+
+
+def read_posters(text: str) -> dict[str, list]:
+    """What a click on the posters in the shop and in My Items does (0x52A3F0): 0 nothing, 1 and 2
+    open a web page, 3 the window that sells a group of products; and which."""
+    actions = configparser.ConfigParser(interpolation=None)
+    actions.read_string(text)
+    return {poster: [actions.getint(section, "METHOD", fallback=0),
+                     actions.get(section, "VALUE", fallback="")]
+            for poster, section in (("shop", "BANNER_SHOP"), ("myitem", "BANNER_MYITEM"))}
 
 
 # ---- The shop's names, descriptions and pictures (ShopDataList.xml)

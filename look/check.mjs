@@ -1,59 +1,107 @@
-// node check.mjs FOLDER NAME[:STATE,STATE] ... : draws pictures by FOLDER/look.css and FOLDER/words.js and compares them with the
-// original's. Says how far they are from it and writes FOLDER/check/NAME.png: original | drawn | difference x 6, a row for each state.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
-import { HERE, SITE, index, original, open, draw, asClasses, classesOf, writePng, STATES } from "./lib.mjs";
-const [folder, ...names] = process.argv.slice(2);
-const dir = (folder ?? "").startsWith("/") ? folder : HERE + folder, site = folder === "site";
-export const WHOLE = () => readdirSync(SITE + "look").filter((f) => f.endsWith(".css")).map((f) => readFileSync(SITE + "look/" + f, "utf8")).join("\n")
-    .replaceAll(/url\((["']?)(?!data:|https?:|\/|look\/|var\()([^"')]+)\1\)/g, "url($1look/$2$1)");
-const css = readFileSync(HERE + "base.css", "utf8") + (site ? WHOLE() : existsSync(dir + "/look.css") ? readFileSync(dir + "/look.css", "utf8") : "");
-const { WORDS } = site ? await import(SITE + "src/words.js") : existsSync(dir + "/words.js") ? await import(dir + "/words.js") : { WORDS: {} };
-export { WORDS };
-export function html(name, state, part, extra = "", own = WORDS[name] ?? []) {
-    const { type, cell: [w, h] } = index[name], button = /Button|Radio|CheckBox/.test(type);
-    const words = own.map(([all, x, y, kind = "", width, height, left = x, top = y]) => { const text = all.includes("|") ? all.split("|")[part ?? 0] ?? "" : all;
-        return `<span class="word ${kind}" data-words="${text}" style="left:${x}px;top:${y}px${width ? `;width:${width}px;height:${height}px;--x:${left}px;--y:${top}px` : ""}">${text}</span>`; }).join("");
-    const tag = button ? "button" : "div";
-    return `<${tag} class="drawn ${name} ${button ? classesOf(state) : ""} ${extra}" ${button ? "" : `data-part="${part}"`} style="width:${w}px;height:${h}px;--width:${button ? w : 0}px;--picture:url(http://look.test/S/look/orig/${name}.png)">${words}</${tag}>`;
+// node look/check.mjs FOLDER NAME[:STATE,STATE] ...: how far drawings are from the original's pictures.
+//
+// FOLDER has a look.css and a words.js; or it is "site", for what tet-web has now. Says the distance in numbers, and
+// writes FOLDER/check/NAME.png: original | drawn | difference x 6, a row for each state.
+
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { draw, drawings, element, HERE, index, isButton, open, original, STATES, writePng } from "./lib.mjs";
+
+const GROUND = [90, 109, 140];                  // what shows through, in the pictures that it writes
+
+const [folder, ...asked] = process.argv.slice(2);
+const { sheets, words } = await drawings(folder);
+const drawn = [];
+for (const each of asked) {
+    const [name, states] = each.split(":");
+    if (!index[name]) {
+        console.log(`${name}: no such picture`);
+        continue;
+    }
+    const [across, down] = index[name].cells;
+    for (const state of states?.split(",").map(Number) ?? Array(across * down).keys())
+        drawn.push({ name, state, html: element(name, state, words[name]) });
 }
-if (process.argv[1].endsWith("check.mjs")) {
-    const { browser, page } = await open(), list = [];
-    for (const each of names) {
-        const [name, which] = each.split(":"), i = index[name];
-        if (!i) { console.log(`${name}: no such picture`); continue; }
-        const button = /Button|Radio|CheckBox/.test(i.type), count = i.cells[0] * i.cells[1];
-        const states = which ? which.split(",").map(Number) : [...Array(count).keys()];
-        for (const state of states) list.push({ name, state, button, html: html(name, state, state), width: i.cell[0], height: i.cell[1] });
-    }
-    const drawn = await draw(page, asClasses(css), list);
-    const boxes = await page.evaluate(() => [...document.querySelectorAll("#game > div")].map((holder) => {
-        const at = holder.getBoundingClientRect();
-        return [...holder.querySelectorAll("span")].map((s) => { const r = s.getBoundingClientRect(); return [r.left - at.left - 3, r.top - at.top - 2, r.right - at.left + 3, r.bottom - at.top + 3]; });
-    }));
-    await browser.close();
-    mkdirSync(dir + "/check", { recursive: true });
-    const groups = Map.groupBy(list.map((one, k) => ({ ...one, drawn: drawn[k], boxes: boxes[k] })), ({ name }) => name);
-    for (const [name, ones] of groups) {
-        const [w, h] = index[name].cell, zoom = w <= 130 ? 4 : w <= 230 ? 3 : w <= 420 ? 2 : 1, across = 3 * (w * zoom + 8), rowHeight = h * zoom + 8;
-        const sheet = new Uint8Array(across * rowHeight * ones.length * 3).fill(28);
-        for (const [n, one] of ones.entries()) {
-            const orig = original(name, one.button ? one.state : one.state % index[name].cells[0], one.button ? 0 : Math.floor(one.state / index[name].cells[0]));
-            let sum = 0, over = 0, far = 0, ground = 0, wsum = 0, wn = 0; const rows = new Float64Array(h), cols = new Float64Array(w);
-            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-                const p = (y * w + x) * 4; let d = 0;
-                for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(orig.rgba[p + c] - one.drawn.rgba[p + c]));
-                if (one.boxes.some(([a, b, c, e]) => x >= a && x < c && y >= b && y < e)) { wsum += d; wn++; } else { sum += d; ground++; over += d > 8; far += d > 24; rows[y] += d; cols[x] += d; }
-                const back = [90, 109, 140];
-                for (let c = 0; c < 3; c++) {
-                    const a = orig.rgba[p + c] + back[c] * (1 - orig.rgba[p + 3] / 255), b = one.drawn.rgba[p + c] + back[c] * (1 - one.drawn.rgba[p + 3] / 255);
-                    for (let i = 0; i < zoom; i++) for (let j = 0; j < zoom; j++) for (const [k, v] of [[0, a], [1, b], [2, Math.min(255, 6 * d)]])
-                        sheet[((n * rowHeight + 4 + y * zoom + i) * across + 4 + k * (w * zoom + 8) + x * zoom + j) * 3 + c] = v;
-                }
-            }
-            const worst = (list, other) => [...list].map((v, i) => [v / other, i]).filter(([v]) => v > 2.5).sort((a, b) => b[0] - a[0]).slice(0, 6).map(([v, i]) => `${i}(${v.toFixed(0)})`).join(" ");
-            const mean = sum / ground, good = mean <= 1.5 && far / ground <= .005;
-            console.log(`${name} ${one.button ? STATES[one.state] : "part " + one.state}: ground mean ${mean.toFixed(2)}, over 8: ${(100 * over / ground).toFixed(1)}%, over 24: ${(100 * far / ground).toFixed(1)}%${wn ? ` | words mean ${(wsum / wn).toFixed(0)}` : ""}${good ? "  GOOD" : `  worst rows ${worst(rows, w)} columns ${worst(cols, h)}`}`);
+
+const { browser, page } = await open(folder);
+const pictures = await draw(page, sheets, drawn);
+const boxes = await page.evaluate(wordsOfEach);
+await browser.close();
+
+const out = folder === "site" ? HERE + "site/check" : resolve(folder, "check");
+mkdirSync(out, { recursive: true });
+drawn.forEach((one, i) => {
+    const ours = pictures[i], theirs = original(one.name, one.state);
+    Object.assign(one, { ours, theirs, found: compare(theirs, ours, boxes[i]) });
+    console.log(`${one.name} ${isButton(one.name) ? STATES[one.state] : "part " + one.state}: ${report(one.found)}`);
+});
+for (const [name, rows] of Map.groupBy(drawn, ({ name }) => name)) paint(`${out}/${name}.png`, rows);
+
+
+/** In the page: where the words of each element are, and a little more. */
+function wordsOfEach() {
+    return [...document.querySelectorAll("#game > div")].map((holder) => {
+        const { left, top } = holder.getBoundingClientRect();
+        return [...holder.querySelectorAll("span")].map((span) => {
+            const box = span.getBoundingClientRect();
+            return [box.left - left - 3, box.top - top - 2, box.right - left + 3, box.bottom - top + 3];
+        });
+    });
+}
+
+/** Differences of each pixel, by its worst channel. Those under words are counted apart: letters are never the same. */
+function compare(theirs, ours, boxes) {
+    const { width, height } = theirs, differences = new Float32Array(width * height);
+    const rows = new Float64Array(height), columns = new Float64Array(width);
+    const ground = { pixels: 0, sum: 0, over8: 0, over24: 0 }, under = { pixels: 0, sum: 0 };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const at = y * width + x;
+        let worst = 0;
+        for (let c = at * 4; c < at * 4 + 4; c++) worst = Math.max(worst, Math.abs(theirs.rgba[c] - ours.rgba[c]));
+        differences[at] = worst;
+        if (boxes.some(([left, top, right, bottom]) => x >= left && x < right && y >= top && y < bottom)) {
+            under.pixels++;
+            under.sum += worst;
+            continue;
         }
-        writePng(`${dir}/check/${name}.png`, across, rowHeight * ones.length, sheet);
+        ground.pixels++;
+        ground.sum += worst;
+        ground.over8 += worst > 8;
+        ground.over24 += worst > 24;
+        rows[y] += worst / width;
+        columns[x] += worst / height;
     }
+    return { differences, rows, columns, ground, under };
+}
+
+function report({ rows, columns, ground, under }) {
+    const mean = ground.sum / ground.pixels, percent = (count) => (100 * count / ground.pixels).toFixed(1) + "%";
+    const worst = (list) => [...list].map((value, place) => ({ value, place })).filter(({ value }) => value > 2.5)
+        .sort((a, b) => b.value - a.value).slice(0, 6)
+        .map(({ value, place }) => `${place}(${value.toFixed(0)})`).join(" ");
+    return `ground mean ${mean.toFixed(2)}, over 8: ${percent(ground.over8)}, over 24: ${percent(ground.over24)}`
+        + (under.pixels ? ` | words mean ${(under.sum / under.pixels).toFixed(0)}` : "")
+        + (mean <= 1.5 && ground.over24 / ground.pixels <= .005 ? "  GOOD"
+            : `  worst rows ${worst(rows)} columns ${worst(columns)}`);
+}
+
+function paint(path, rows) {
+    const { width, height } = rows[0].theirs;
+    const zoom = width <= 130 ? 4 : width <= 230 ? 3 : width <= 420 ? 2 : 1;
+    const wide = width * zoom + 8, high = height * zoom + 8;
+    const rgb = new Uint8Array(3 * wide * high * rows.length * 3).fill(28);
+    const over = ({ rgba }, at) => GROUND.map((back, c) => rgba[at + c] + back * (1 - rgba[at + 3] / 255));
+    rows.forEach(({ theirs, ours, found }, row) => {
+        for (let at = 0; at < width * height; at++) {
+            const left = at % width * zoom + 4, top = row * high + Math.floor(at / width) * zoom + 4;
+            const difference = Math.min(255, 6 * found.differences[at]);
+            const colours = [over(theirs, at * 4), over(ours, at * 4), [difference, difference, difference]];
+            colours.forEach((colour, column) => {
+                for (let y = top; y < top + zoom; y++) for (let x = left; x < left + zoom; x++)
+                    rgb.set(colour, (y * 3 * wide + column * wide + x) * 3);
+            });
+        }
+    });
+    writePng(path, 3 * wide, high * rows.length, rgb);
 }

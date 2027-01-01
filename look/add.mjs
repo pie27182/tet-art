@@ -1,21 +1,41 @@
-// node look/add.mjs look/work/me AREA [NAME-TO-LEAVE-OUT ...]: puts finished drawings into the site.
+// node look/add.mjs FOLDER AREA [NAME-TO-LEAVE-OUT ...]: puts finished drawings into tet-web.
 //
-// The rules become look/AREA.css of the page, the words go into its src/words.js.
+// The rules of FOLDER/look.css become look/AREA.css of its page, and the entries of FOLDER/words.js go into its
+// src/words.js. What the area had before is written anew.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { SITE } from "./lib.mjs";
 
-const SRC = SITE + "src/";
 const [folder, area, ...without] = process.argv.slice(2);
 const read = (path) => readFileSync(path, "utf8");
 
-const { WORDS: old } = await import(SRC + "words.js");
+const { WORDS: known } = await import(SITE + "src/words.js");
 const { WORDS: drawn } = await import(resolve(folder, "words.js"));
 for (const name of without) delete drawn[name];
 
-/** An entry in lines of 105 columns at most, if its words allow it. */
+writeFileSync(SITE + "src/words.js", withWords(read(SITE + "src/words.js")));
+writeFileSync(`${SITE}look/${area}.css`, withoutRules(read(resolve(folder, "look.css"))));
+writeFileSync(SITE + "index.html", withSheet(read(SITE + "index.html")));
+console.log(`${Object.keys(drawn).length} drawings in ${area}.css`);
+
+
+/** An area has its part of words.js, below a line with its name. */
+function withWords(text) {
+    const mark = `    // look/${area}.css\n`, entries = mark + Object.entries(drawn).map(entry).join("");
+    const from = text.indexOf(mark);
+    if (from >= 0) {
+        const until = from + 1 + text.slice(from + 1).search(/\n    \/\/|\n};/) + 1;
+        return text.slice(0, from) + entries + text.slice(until);
+    }
+    const twice = Object.keys(drawn).filter((name) => name in known);
+    if (twice.length) throw new Error(`drawn already: ${twice.join(" ")}`);
+    const end = text.lastIndexOf("};");
+    return text.slice(0, end) + entries + text.slice(end);
+}
+
+/** An entry, in lines of 105 columns at most if its words allow it. */
 function entry([name, words]) {
     const lines = [`    ${/^[a-z_]\w*$/i.test(name) ? name : JSON.stringify(name)}: [`];
     for (const word of words.map((one) => `[${one.map((part) => JSON.stringify(part)).join(", ")}]`)) {
@@ -25,22 +45,21 @@ function entry([name, words]) {
     return lines.join("\n").replace(/,$/, "") + "],\n";
 }
 
-// Each area has its part of words.js, below a line of its own; one that is there already is written anew.
-const mark = `    // look/${area}.css\n`, text = read(SRC + "words.js"), from = text.indexOf(mark);
-const until = from < 0 ? text.lastIndexOf("};") : text.slice(from + 1).search(/\n    \/\/|\n};/) + from + 2;
-const twice = from < 0 ? Object.keys(drawn).filter((name) => name in old) : [];
-if (twice.length) throw new Error(`drawn already: ${twice.join(" ")}`);
-writeFileSync(SRC + "words.js", text.slice(0, from < 0 ? until : from) + mark
-              + Object.entries(drawn).map(entry).join("") + text.slice(until));
-const all = { ...old, ...drawn };
-const left = new RegExp(`\\.(${without.join("|") || " "})(?![\\w-])`);
-writeFileSync(`${SITE}look/${area}.css`, read(resolve(folder, "look.css")).replace(/([^{}]*)\{[^{}]*\}/g, (rule, names) => {
-    const kept = names.split(",").filter((name) => !left.test(name));
-    return kept.length === names.split(",").length ? rule : kept.length ? kept.join(",").trimEnd() + " " + rule.slice(names.length) : "";
-}));
+/** The rules, without the names that are left out. */
+function withoutRules(css) {
+    if (!without.length) return css;
+    const left = new RegExp(`\\.(${without.join("|")})(?![\\w-])`);
+    return css.replace(/([^{}]*)(\{[^{}]*\})/g, (rule, selectors, body) => {
+        const all = selectors.split(","), kept = all.filter((selector) => !left.test(selector));
+        if (kept.length === all.length) return rule;
+        return kept.length ? `${kept.join(",").trimEnd()} ${body}` : "";
+    });
+}
 
-const page = read(SITE + "index.html"), link = `<link rel="stylesheet" href="/look/${area}.css">\n`;
-const last = page.lastIndexOf('<link rel="stylesheet" href="/look/'), after = page.indexOf("\n", last) + 1;
-if (!page.includes(link)) writeFileSync(SITE + "index.html", page.slice(0, after) + link + page.slice(after));
-
-console.log(`${Object.keys(drawn).length} drawings in ${area}.css, ${Object.keys(all).length} in all`);
+/** The page, with a link to the area's style sheet below the others. */
+function withSheet(page) {
+    const link = `<link rel="stylesheet" href="/look/${area}.css">\n`;
+    if (page.includes(link)) return page;
+    const end = page.indexOf("\n", page.lastIndexOf('<link rel="stylesheet" href="/look/')) + 1;
+    return page.slice(0, end) + link + page.slice(end);
+}
