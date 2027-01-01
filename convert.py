@@ -34,6 +34,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+import website
+
 PACKS = {
     "lobby": {"lobby": "tet4/tet4channel/xml/tet4channel.xml"},
     "room": {"room": "tet4/xml/tet4ui.xml", "race": "tet4/xml/tet4ui_race.xml",
@@ -51,9 +53,7 @@ SKIPPED = {
     "tet4/images/t-stamp/t-stamp2.hsv"}                                 # an event long over
 MAPS = {"Y": "query2", "N": "query1", "R": "rmquery1", "S": "smquery1", "H": "shadow"}   # by mode
 SITE = {                                    # what the web site (tet-site) shows, by its names
-    "grades": "tet4/tet4channel/images/icon/emblemlevel_xl.png",        # 26 in a row
-    "grades-small": "tet4/tet4channel/images/icon/iconlevelmini.png",
-    "cups": "tet4/tet4channel/images/dlg/memberinfo/emblem_trophy.png"}     # by place and school
+    "grades-small": "tet4/tet4channel/images/icon/iconlevelmini.png"}   # 26 in a row
 SEASON2 = "tet4/tet4channel/images/dlg/channeljoin/welcomeseason2/season2backmain.png"
 MUSIC = 900_000                             # bytes: a longer sound is a file of its own
 SEE_THROUGH = 255, 0, 255                   # in pictures without transparency
@@ -65,6 +65,8 @@ def main() -> None:
     parser.add_argument("page", type=Path, help="the folder \"page\" of tet-web")
     parser.add_argument("season", type=Path, nargs="?",
                         help="a folder with files that take the place of the game's")
+    parser.add_argument("--originals", type=Path, default="original-site",
+                        help="the pictures of the original web site; what is not there is fetched into it")
     options = parser.parse_args()
     if not (options.folder / "Tet4.exe").is_file():
         parser.error(f"there is no Tet4.exe in {options.folder}")
@@ -130,6 +132,10 @@ def main() -> None:
         write_pack(out / "emblems.pack", {"icons": icons},
                    dict(zip(emblems, pool.map(convert, emblems.values()))))
     write_site(game, out / "site")
+    try:
+        website.write_pieces(options.originals, out / "site")
+    except OSError as problem:
+        print(f"no pictures of the original web site, so the site has plain colours: {problem}")
     sounds = {path.stem.lower(): path.read_bytes() for name, path in sorted(game.items())
               if name.endswith(".hso")}                         # they are Ogg, MP3 and WAV files
     (out / "music").mkdir(exist_ok=True)
