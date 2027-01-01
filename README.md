@@ -1,16 +1,28 @@
 # tet-art
 
-그림: what the browser client shows and plays, made of your copy of the original game. The game is **not
-included**, and nothing that is made of it belongs into a repository.
+그림: what the browser client shows and plays, made of your copy of the original game; and seasons, which are other
+pictures and sounds for both clients.
+
+**Here:** tools, and pictures that we drew ourselves. **Not here:** the game, and whatever is made of its files; the page
+that shows them ([tet-web]).
 
     python3 -m pip install pillow
-    python3 convert.py GAME_FOLDER ../tet-web/page
+    python3 convert.py GAME_FOLDER ../tet-web/page [SEASON]
 
 `GAME_FOLDER` is the one with `Tet4.exe` 1.3.4, which stays as it is. The layouts, pictures, animations, effects,
-sounds, maps and texts go into `page/game/`, in about ten seconds. What a `.pack` file looks like is in
-`convert.py`.
+sounds, maps and texts go into `page/game/`, in about ten seconds. Then a browser needs nothing else.
 
-`look/` has the tools with which the English interface is drawn: they measure the original's pictures and compare
-them with what the page draws. [look/README.md](look/README.md) says how. They expect [tet-web] beside this folder.
+| | |
+|---|---|
+| `convert.py` | the game's files as `.pack` files for browsers; what one looks like is at its top |
+| `seasons/` | [what a season is and how to make one](seasons/README.md), with `winter` as an example |
+| `look/` | [how to draw a picture with words](look/README.md) for the browser's English interface |
+| `test.py` | `python3 -m unittest`: what becomes of a season |
+
+**To change how something looks,** make a season: it is for the original too. `look/` is only for what has to be
+translated.
+
+A part of [tet-pcbang](https://github.com/pie27182/tet-pcbang), which has the map and [the rules for changes][rules].
 
 [tet-web]: https://github.com/pie27182/tet-web
+[rules]: https://github.com/pie27182/tet-pcbang/blob/main/CONTRIBUTING.md
