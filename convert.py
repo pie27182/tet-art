@@ -166,11 +166,9 @@ def english_pictures(paths: list[str], game: dict[str, Path], pictures: dict[str
     """Those of these files that have captions in tet-launch, painted as it does for Tet4.exe."""
     texts = {folder.lower(): mine for folder, mine in
              captions.read_captions(english.TEXTS / "pictures.txt").items()}
-    products = english.icons(game[GOODS].read_bytes().decode("cp949"))
     painted = pool.map(captions.repaint_file, [game[path].name for path in paths],
                        [game[path].read_bytes() for path in paths],
-                       [texts.get(path.rpartition("/")[0], []) for path in paths],
-                       [products] * len(paths))
+                       [texts.get(path.rpartition("/")[0], []) for path in paths])
     found = {}
     for path, data in zip(paths, painted):
         found |= ({f"{path}/{number}": frame for number, frame in enumerate(read_animation(data)[1])}

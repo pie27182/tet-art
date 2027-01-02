@@ -60,10 +60,10 @@ class EnglishTest(unittest.TestCase):
         image.save(file, "PNG")
         with tempfile.TemporaryDirectory() as folder:
             game = {name: Path(folder) / name.rpartition("/")[2] for name in (
-                "tet4/images/btn_start.png", "tet4/images/nothing.png", convert.GOODS)}
+                "tet4/images/btn_start.png", "tet4/images/nothing.png")}
             for path in game.values():
-                path.write_bytes(file.getvalue() if path.suffix == ".png" else b"<Shop/>")
-            pictures = {name: file.getvalue() for name in game if name.endswith(".png")}
+                path.write_bytes(file.getvalue())
+            pictures = dict.fromkeys(game, file.getvalue())
             with ThreadPoolExecutor() as pool:
                 new = convert.english_pictures(list(pictures), game, pictures, pool)
         self.assertEqual(list(new), ["english/tet4/images/btn_start.png"])
