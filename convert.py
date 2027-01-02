@@ -10,7 +10,8 @@ A .pack file is a u32, the length of the compressed JSON that comes next, and pi
 one after the other. The JSON has the "screens", as the game's own XML files describe them, the
 "animations", which have pictures too, and for each of the "files" which bytes are its own; for a
 picture its width and height as well. Every original bitmap is kept: the Korean interface shows
-it directly, while English can redraw captioned pictures as HTML/CSS. The lobby's has also the
+it directly, while English can redraw captioned pictures as HTML/CSS. With tet-launch there is an
+English one too, painted as for Tet4.exe, whose name begins with "english/". The lobby's has also the
 "maps" of each mode and the program's "texts", by number; the shop's its "goods", and what a
 click on its "posters" does; that of the emblems, which of the "icons" belongs to an item. With
 a season, "season" has the names of its files:
@@ -32,9 +33,15 @@ import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFont
 
 import website
+
+try:
+    from launch import captions, english            # tet-launch, which has the English captions
+    ImageFont.load_default(10)                      # their letters, which older Pillows lack
+except (ImportError, TypeError) as error:
+    english, NO_ENGLISH = None, error
 
 PACKS = {
     "lobby": {"lobby": "tet4/tet4channel/xml/tet4channel.xml"},
@@ -90,6 +97,9 @@ def main() -> None:
             image.save(out / f"blocks-{size}.webp", lossless=True)
     if "common/images/tet4.ico" in game:
         (out / "tet4.ico").write_bytes(game["common/images/tet4.ico"].read_bytes())
+    if not english:
+        print("Many pictures stay Korean in the English interface: that takes tet-launch on PYTHONPATH "
+              f"and Pillow 10.1 or later ({NO_ENGLISH})")
     with ProcessPoolExecutor() as pool:
         for name, layouts in PACKS.items():
             screens = {screen: read_screen(game[path]) for screen, path in layouts.items()}
@@ -112,6 +122,10 @@ def main() -> None:
                     # Keep every original bitmap too: Korean mode uses it directly for exact
                     # pixels and lower CPU cost, while English mode can redraw it as HTML.
                     pictures[path] = data
+            if english:
+                pictures |= english_pictures([
+                    path for path in sorted(files - season.keys())
+                    if path in pictures or path in animations], original, pictures, pool)
             pack = {"screens": screens, "animations": animations}
             if season:
                 pack["season"] = sorted(season)
@@ -143,6 +157,23 @@ def main() -> None:
     for name in [name for name, data in sounds.items() if len(data) > MUSIC or name in loops]:
         (out / "music" / name).write_bytes(sounds.pop(name))
     write_pack(out / "sounds.pack", {}, {name: (data,) for name, data in sounds.items()})
+
+
+# ---- English
+
+def english_pictures(paths: list[str], game: dict[str, Path], pictures: dict[str, bytes],
+                     pool: ProcessPoolExecutor) -> dict[str, bytes]:
+    """Those of these files that have captions in tet-launch, painted as it does for Tet4.exe."""
+    texts = {folder.lower(): mine for folder, mine in
+             captions.read_captions(english.TEXTS / "pictures.txt").items()}
+    painted = pool.map(captions.repaint_file, [game[path].name for path in paths],
+                       [game[path].read_bytes() for path in paths],
+                       [texts.get(path.rpartition("/")[0], []) for path in paths])
+    found = {}
+    for path, data in zip(paths, painted):
+        found |= ({f"{path}/{number}": frame for number, frame in enumerate(read_animation(data)[1])}
+                  if path.endswith(".hsv") else {path: data})
+    return {f"english/{path}": data for path, data in found.items() if data != pictures[path]}
 
 
 # ---- A season
