@@ -10,8 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: pie27182/tet-launch
+          path: tet-launch
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
       - run: python -m pip install pillow
       - run: python -m unittest -v
+        env:
+          PYTHONPATH: tet-launch

@@ -1,6 +1,8 @@
 """What convert.py makes of a season, and how website.py cuts a picture. The rest needs the game: compare the page with Tet4.exe."""
+import io
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image
@@ -47,6 +49,25 @@ class SeasonTest(unittest.TestCase):
         for season in (Path(convert.__file__).parent / "seasons").iterdir():
             for name in convert.files_in(season) if season.is_dir() else ():
                 self.assertTrue(name.startswith("tet4/"), name)
+
+
+@unittest.skipUnless(convert.english, "needs tet-launch")
+class EnglishTest(unittest.TestCase):
+    def test_a_picture_with_words(self):
+        image = Image.new("RGBA", (600, 63), "navy")
+        image.paste("yellow", (30, 20, 100, 34))
+        file = io.BytesIO()
+        image.save(file, "PNG")
+        with tempfile.TemporaryDirectory() as folder:
+            game = {name: Path(folder) / name.rpartition("/")[2] for name in (
+                "tet4/images/btn_start.png", "tet4/images/nothing.png", convert.GOODS)}
+            for path in game.values():
+                path.write_bytes(file.getvalue() if path.suffix == ".png" else b"<Shop/>")
+            pictures = {name: file.getvalue() for name in game if name.endswith(".png")}
+            with ThreadPoolExecutor() as pool:
+                new = convert.english_pictures(list(pictures), game, pictures, pool)
+        self.assertEqual(list(new), ["english/tet4/images/btn_start.png"])
+        self.assertEqual(Image.open(io.BytesIO(*new.values())).size, image.size)
 
 
 class WebsiteTest(unittest.TestCase):

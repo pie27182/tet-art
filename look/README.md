@@ -1,7 +1,9 @@
 # Pictures with words, drawn for English
 
 In Korean a browser shows the original's pictures, pixel for pixel. Many have words in them, which nobody can translate
-there. So in English the page draws these with CSS, and writes the words over them. The tools here measure a picture
+there. In English a browser shows those that `convert.py` has painted again with the captions of tet-launch. The others
+with an entry in `words.js`, and all of them if tet-launch was not there, the page draws with CSS, and writes the words
+over them. The tools here measure a picture
 and say how close its drawing is.
 
 In [tet-web](https://github.com/pie27182/tet-web)'s `page/`:
